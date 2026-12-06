@@ -319,6 +319,24 @@ def build_audio():
 def build_voice(path):
     txt = "Saltwick sat at the very end of a road that bus drivers did not like."
     raw = path + ".raw.wav"
+    # Prefer a real recording: drop narration.mp3/.wav/.m4a next to this script.
+    rec = next((os.path.join(HERE, f"narration.{e}") for e in ("wav", "mp3", "m4a")
+                if os.path.exists(os.path.join(HERE, f"narration.{e}"))), None)
+    if rec:
+        # trim edge silence, gently speed up only if needed to end by ~5.6 s
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", rec, "-af",
+                        "silenceremove=start_periods=1:start_threshold=-45dB,areverse,"
+                        "silenceremove=start_periods=1:start_threshold=-45dB,areverse,aresample=48000",
+                        "-ac", "1", raw], check=True)
+        d = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                  "-of", "csv=p=0", raw], capture_output=True, text=True).stdout)
+        tempo = max(1.0, d / 5.0)
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", raw, "-af",
+                        f"atempo={tempo:.4f},highpass=f=80,aecho=0.8:0.5:40|75:0.10|0.06,"
+                        "adelay=600|600,apad=whole_dur=6,atrim=0:6,pan=stereo|c0=c0|c1=c0,"
+                        "loudnorm=I=-16:TP=-2", path], check=True)
+        os.remove(raw)
+        return
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i",
                     f"flite=text='{txt}':voice=slt", raw], check=True)
     # slow slightly, warm EQ, small room reverb, pad to start at 0.6 s
