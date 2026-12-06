@@ -115,12 +115,22 @@ def moving_noise(t):
 
 
 # ---------------------------------------------------------------- water / boats
-water = np.zeros((SH, SW), np.float32)
-water[330:660, 660:1672] = 1
-water_m = blur(water, 25)
-sea = np.zeros((SH, SW), np.float32)
-sea[175:340, 640:1672] = 1
-sea_m = blur(sea, 20)
+# Only the water moves: masks traced around the harbor basin and open sea so
+# houses, quays, breakwater and rocks stay perfectly still.
+HARBOR = [(840, 430), (930, 402), (1100, 400), (1300, 420), (1400, 428), (1500, 440),
+          (1610, 455), (1672, 455), (1672, 520), (1590, 535), (1500, 590), (1240, 622),
+          (1100, 612), (1000, 588), (900, 540), (840, 500), (815, 462)]
+SEA = [(900, 176), (1672, 170), (1672, 430), (1615, 428), (1580, 372), (1300, 336),
+       (1130, 322), (1100, 268), (900, 262)]
+
+def poly_mask(pts, r):
+    im = Image.new("L", (SW, SH), 0)
+    ImageDraw.Draw(im).polygon(pts, fill=255)
+    return np.asarray(im.filter(ImageFilter.GaussianBlur(r))).astype(np.float32) / 255
+
+
+water_m = poly_mask(HARBOR, 6)
+sea_m = poly_mask(SEA, 6) * np.clip((xx - 900) / 280, 0, 1)  # fade in, no seam
 
 
 def warp(img, t):
@@ -211,7 +221,7 @@ def render_frame(i):
         img = img * (1 - core * 0.72 * (1 - lv)) + glow * np.array([1.0, 0.62, 0.25], np.float32) * 0.10 * lv
     # wet slate shimmer
     nz = moving_noise(t)[..., None]
-    img = img * (1 + shimmer_mask * (nz - 0.5) * 0.55)
+    img = img * (1 + shimmer_mask * (nz - 0.5) * 0.30)
     # smoke
     sm = draw_smoke(t)
     img = img * (1 - sm) + SMOKE_COL * sm
